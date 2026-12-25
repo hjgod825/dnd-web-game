@@ -1,0 +1,1486 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Chronicles of Aethelgard - 서버리스 멀티플레이어 D&D</title>
+
+  <!--
+  =====================================================================
+  [배포 및 연동 설정 가이드]
+  1. GitHub Pages 배포 시 Vite를 사용하는 경우 (vite.config.js 예시):
+     import { defineConfig } from 'vite'
+     export default defineConfig({
+       base: '/저장소이름/', // 예: '/web-dnd/' (커스텀 도메인은 '/')
+     })
+
+  2. 현재 파일은 별도 빌드 없이 GitHub Pages에 index.html 그대로 올려
+     즉시 실행 가능한 서버리스 P2P(WebRTC) 버전입니다.
+     - 기본 멀티플레이 엔진: PeerJS (CDN 로드, 무료 공용 시그널링 서버 사용)
+     - 방 ID 접두사 설정: 아래 PEER_PREFIX 상수를 변경해 충돌 방지 가능
+     - 선택 사항 (Firebase Realtime Database로 교체하고 싶은 경우):
+       SYNC_ADAPTER 위치(코드 내 "// [SYNC_ADAPTER]" 주석)에 Firebase SDK 초기화 및
+       ref(db, `rooms/${roomCode}`) 리스너를 연결하면 NAT 방화벽 환경에서도 안정적입니다.
+  =====================================================================
+  -->
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- PeerJS (WebRTC P2P Serverless Multiplayer) -->
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <!-- Google Fonts: Dark Fantasy Serif & Clean Sans -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=Noto+Sans+KR:wght@400;500;700&family=Noto+Serif+KR:wght@500;700&display=swap" rel="stylesheet">
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            wood: '#1a1410',
+            woodLight: '#241c16',
+            woodBorder: '#3b2e22',
+            parchment: '#f0e4cc',
+            parchmentDark: '#2c221b',
+            gold: '#c9a24b',
+            goldBright: '#e3be68',
+            crimson: '#9e2a2b',
+            sapphire: '#255c99',
+          },
+          fontFamily: {
+            title: ['Cinzel', 'Noto Serif KR', 'serif'],
+            serif: ['Noto Serif KR', 'serif'],
+            sans: ['Noto Sans KR', 'sans-serif'],
+          }
+        }
+      }
+    }
+  </script>
+
+  <style>
+    body {
+      background-color: #1a1410;
+      background-image:
+        radial-gradient(circle at 20% 0%, rgba(201, 162, 75, 0.08), transparent 40%),
+        radial-gradient(circle at 80% 100%, rgba(158, 42, 43, 0.08), transparent 40%),
+        repeating-linear-gradient(45deg, rgba(255,255,255,0.01) 0px, rgba(255,255,255,0.01) 2px, transparent 2px, transparent 8px);
+      color: #efe5d1;
+      font-family: 'Noto Sans KR', sans-serif;
+    }
+
+    .fantasy-panel {
+      background: linear-gradient(180deg, #271e17 0%, #1e1712 100%);
+      border: 1px solid #4a3a28;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(201, 162, 75, 0.18);
+    }
+
+    .parchment-card {
+      background: linear-gradient(180deg, #f3e8d2 0%, #e6d5b3 100%);
+      color: #2b2118;
+      border: 1px solid #bfa26a;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.35), inset 0 0 18px rgba(139, 98, 40, 0.18);
+    }
+
+    .btn-gold {
+      background: linear-gradient(180deg, #d8b25a 0%, #a8822e 100%);
+      color: #1a1410;
+      font-weight: 700;
+      border: 1px solid #f0d082;
+      box-shadow: 0 3px 10px rgba(0,0,0,0.4);
+      transition: all 0.15s ease;
+    }
+    .btn-gold:hover:not(:disabled) {
+      filter: brightness(1.08);
+      transform: translateY(-1px);
+    }
+    .btn-gold:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    .btn-dark {
+      background: linear-gradient(180deg, #352a21 0%, #241c16 100%);
+      color: #e6d5b3;
+      border: 1px solid #594633;
+      transition: all 0.15s ease;
+    }
+    .btn-dark:hover:not(:disabled) {
+      border-color: #c9a24b;
+      color: #fff;
+    }
+
+    /* 커스텀 스크롤바 */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #1a1410; }
+    ::-webkit-scrollbar-thumb { background: #594633; border-radius: 3px; }
+    ::-webkit-scrollbar-thumb:hover { background: #c9a24b; }
+
+    /* 주사위 굴림 애니메이션 */
+    @keyframes dicePop {
+      0% { transform: scale(0.92) rotate(-3deg); opacity: 0; }
+      60% { transform: scale(1.03) rotate(1deg); opacity: 1; }
+      100% { transform: scale(1) rotate(0deg); opacity: 1; }
+    }
+    .animate-dice { animation: dicePop 0.35s ease-out; }
+
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .animate-fade { animation: fadeIn 0.25s ease-out; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- 토스트 알림 컨테이너 -->
+  <div id="toast-container" class="fixed top-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0"></div>
+
+  <!-- 방장 이탈 배너 -->
+  <div id="host-lost-banner" class="hidden bg-red-950/95 border-b border-red-600 text-red-100 px-4 py-3 text-sm flex flex-wrap items-center justify-between gap-2 z-40">
+    <div class="flex items-center gap-2">
+      <span class="text-lg">⚠️</span>
+      <span><strong>방장(Host)과의 연결이 끊어졌습니다.</strong> 진행 상황은 로컬에 안전하게 보관할 수 있습니다.</span>
+    </div>
+    <div class="flex gap-2">
+      <button onclick="exportSessionLog('json')" class="px-3 py-1.5 rounded bg-red-800 hover:bg-red-700 text-xs font-bold border border-red-400">로그 저장 (JSON)</button>
+      <button onclick="exportSessionLog('txt')" class="px-3 py-1.5 rounded bg-red-900 hover:bg-red-800 text-xs font-bold border border-red-500">로그 저장 (TXT)</button>
+      <button onclick="location.href=location.pathname" class="px-3 py-1.5 rounded bg-stone-800 hover:bg-stone-700 text-xs border border-stone-500">로비로 이동</button>
+    </div>
+  </div>
+
+  <!-- =========================================================
+       VIEW 1: 로비 (캐릭터 생성, 방 만들기, 초대 코드 합류)
+       ========================================================= -->
+  <main id="lobby-view" class="flex-1 flex items-center justify-center p-4">
+    <div class="fantasy-panel rounded-xl max-w-4xl w-full p-6 sm:p-8 animate-fade">
+      <div class="text-center mb-8 border-b border-woodBorder pb-6">
+        <div class="text-gold text-xs tracking-[0.3em] uppercase mb-2">Serverless WebRTC Multiplayer</div>
+        <h1 class="font-title text-3xl sm:text-4xl font-bold text-goldBright drop-shadow">Chronicles of Aethelgard</h1>
+        <p class="text-sm text-stone-300 mt-2">별도 서버 없이 친구들과 실시간으로 즐기는 듀얼 AI 던전 마스터 D&D</p>
+      </div>
+
+      <!-- 이전 세션 이어하기 배너 (localStorage 감지 시 노출) -->
+      <div id="resume-banner" class="hidden mb-6 p-4 rounded-lg bg-amber-950/50 border border-gold/50 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+        <div>
+          <div class="font-bold text-goldBright text-sm">💾 저장된 이전 모험 세션이 있습니다!</div>
+          <div id="resume-info" class="text-xs text-stone-300 mt-0.5"></div>
+        </div>
+        <div class="flex gap-2 w-full sm:w-auto">
+          <button onclick="resumeSavedSession()" class="btn-gold px-4 py-2 rounded text-xs flex-1 sm:flex-none">이어하기</button>
+          <button onclick="clearSavedSession()" class="btn-dark px-3 py-2 rounded text-xs">삭제</button>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <!-- 좌측: 캐릭터 생성 -->
+        <section class="bg-wood/70 border border-woodBorder rounded-lg p-5">
+          <h2 class="font-title text-lg text-gold mb-4 flex items-center gap-2">
+            <span>🛡️</span> 모험가 캐릭터 설정
+          </h2>
+          <div class="space-y-3 text-sm">
+            <div>
+              <label class="block text-xs text-stone-400 mb-1">닉네임 (캐릭터명)</label>
+              <input id="char-name" type="text" maxlength="18" placeholder="예: 아르테미스"
+                class="w-full px-3 py-2 rounded bg-woodLight border border-woodBorder focus:border-gold focus:outline-none text-parchment" />
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs text-stone-400 mb-1">종족</label>
+                <select id="char-race" class="w-full px-3 py-2 rounded bg-woodLight border border-woodBorder focus:border-gold text-parchment">
+                  <option value="인간">인간 (Human)</option>
+                  <option value="엘프">엘프 (Elf)</option>
+                  <option value="드워프">드워프 (Dwarf)</option>
+                  <option value="하플링">하플링 (Halfling)</option>
+                  <option value="드래곤본">드래곤본 (Dragonborn)</option>
+                  <option value="티플링">티플링 (Tiefling)</option>
+                </select>
+              </div>
+              <div>
+                <label class="block text-xs text-stone-400 mb-1">직업</label>
+                <select id="char-class" class="w-full px-3 py-2 rounded bg-woodLight border border-woodBorder focus:border-gold text-parchment">
+                  <option value="전사">전사 (HP 40 / MP 10)</option>
+                  <option value="마법사">마법사 (HP 24 / MP 30)</option>
+                  <option value="도적">도적 (HP 30 / MP 15)</option>
+                  <option value="성직자">성직자 (HP 34 / MP 24)</option>
+                  <option value="궁수">궁수 (HP 32 / MP 16)</option>
+                  <option value="음유시인">음유시인 (HP 28 / MP 22)</option>
+                </select>
+              </div>
+            </div>
+            <p class="text-[11px] text-stone-400 pt-1">
+              * 방 생성 후 <strong>방장 혼자서도</strong> 즉시 AI 자동 DM / 무료 랜덤 이벤트 DM과 함께 플레이할 수 있습니다.
+            </p>
+          </div>
+        </section>
+
+        <!-- 우측: 방 만들기 / 참가하기 -->
+        <section class="bg-wood/70 border border-woodBorder rounded-lg p-5 flex flex-col justify-between gap-5">
+          <div>
+            <h2 class="font-title text-lg text-gold mb-3 flex items-center gap-2">
+              <span>👑</span> 새 모험 시작 (방장)
+            </h2>
+            <p class="text-xs text-stone-300 mb-3">
+              6자리 초대 코드와 공유 링크를 생성합니다. 방장만 Gemini API 키 설정 및 DM 턴 진행 권한을 갖습니다.
+            </p>
+            <button id="btn-create-room" onclick="createRoom()" class="btn-gold w-full py-2.5 rounded-lg text-sm">
+              ✨ 방 만들기 (새로 시작)
+            </button>
+          </div>
+
+          <div class="border-t border-woodBorder pt-4">
+            <h2 class="font-title text-lg text-gold mb-3 flex items-center gap-2">
+              <span>🚪</span> 초대 코드로 합류 (게스트)
+            </h2>
+            <div class="flex gap-2">
+              <input id="join-code" type="text" maxlength="6" placeholder="예: AB12CD"
+                class="flex-1 px-3 py-2 rounded bg-woodLight border border-woodBorder focus:border-gold focus:outline-none text-parchment uppercase tracking-widest font-bold text-center" />
+              <button id="btn-join-room" onclick="joinRoom()" class="btn-dark px-5 py-2 rounded-lg text-sm font-bold whitespace-nowrap">
+                입장
+              </button>
+            </div>
+            <p id="auto-join-hint" class="hidden text-[11px] text-goldBright mt-1.5">
+              초대 링크에서 방 코드가 자동으로 입력되었습니다!
+            </p>
+          </div>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <!-- =========================================================
+       VIEW 2: 메인 게임룸 (PC 3열 / 모바일 탭 전환)
+       ========================================================= -->
+  <div id="game-view" class="hidden flex-1 flex flex-col h-screen overflow-hidden">
+    <!-- 상단 헤더 바 -->
+    <header class="bg-woodLight border-b border-woodBorder px-3 sm:px-5 py-2.5 flex items-center justify-between gap-2 shrink-0">
+      <div class="flex items-center gap-3 min-w-0">
+        <span class="font-title text-goldBright font-bold text-base sm:text-lg truncate">Aethelgard</span>
+        <span id="role-badge" class="text-[10px] px-2 py-0.5 rounded font-bold uppercase bg-stone-700 text-stone-200">GUEST</span>
+        <div class="hidden sm:flex items-center gap-1.5 bg-wood px-2.5 py-1 rounded border border-woodBorder text-xs">
+          <span class="text-stone-400">방 코드:</span>
+          <strong id="header-room-code" class="text-gold tracking-widest">------</strong>
+          <button onclick="copyInviteLink()" class="ml-1 text-[11px] text-amber-300 hover:underline">링크복사</button>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <span id="dm-mode-pill" class="text-[11px] px-2.5 py-1 rounded-full bg-emerald-950 border border-emerald-600 text-emerald-200 font-medium">
+          🎲 무료 랜덤 DM
+        </span>
+        <button id="btn-open-settings" onclick="openSettingsModal()" class="hidden btn-dark px-2.5 py-1.5 rounded text-xs font-medium" title="방장 DM 설정">
+          ⚙️ DM 설정
+        </button>
+        <button onclick="copyInviteLink()" class="sm:hidden btn-dark px-2.5 py-1.5 rounded text-xs">🔗 초대</button>
+        <button onclick="exportSessionLog('json')" class="hidden md:inline-block btn-dark px-2.5 py-1.5 rounded text-xs">💾 로그 저장</button>
+      </div>
+    </header>
+
+    <!-- 모바일 전용 탭 네비게이션 -->
+    <nav class="lg:hidden flex border-b border-woodBorder bg-wood shrink-0 text-xs font-bold">
+      <button onclick="switchMobileTab('party')" id="tab-party" class="flex-1 py-2.5 text-stone-400 border-b-2 border-transparent">🛡️ 파티/적</button>
+      <button onclick="switchMobileTab('log')" id="tab-log" class="flex-1 py-2.5 text-goldBright border-b-2 border-gold">📜 서술/채팅</button>
+      <button onclick="switchMobileTab('action')" id="tab-action" class="flex-1 py-2.5 text-stone-400 border-b-2 border-transparent">⚔️ 행동/주사위</button>
+    </nav>
+
+    <!-- 메인 3열 그리드 -->
+    <div class="flex-1 grid grid-cols-1 lg:grid-cols-12 overflow-hidden min-h-0">
+
+      <!-- [열 1] 파티원 & 적 상태 패널 -->
+      <aside id="panel-party" class="hidden lg:flex lg:col-span-3 flex-col bg-wood/80 border-r border-woodBorder overflow-y-auto p-3 gap-4">
+        <!-- 파티원 섹션 -->
+        <div>
+          <div class="flex items-center justify-between mb-2">
+            <h2 class="font-title text-sm text-gold">파티원 (<span id="party-count">0</span>)</h2>
+            <span id="conn-status" class="text-[11px] text-emerald-400">● 온라인</span>
+          </div>
+          <div id="party-list" class="space-y-2.5"></div>
+        </div>
+
+        <!-- 적(몬스터) 섹션 -->
+        <div class="border-t border-woodBorder pt-3">
+          <div class="flex items-center justify-between mb-2">
+            <h2 class="font-title text-sm text-red-400">적 / 조우 대상 (<span id="enemy-count">0</span>)</h2>
+            <button id="btn-add-enemy" onclick="promptAddEnemy()" class="hidden text-[11px] px-2 py-0.5 rounded bg-red-950 border border-red-700 text-red-200 hover:bg-red-900">
+              + 추가
+            </button>
+          </div>
+          <div id="enemy-list" class="space-y-2">
+            <div class="text-xs text-stone-500 text-center py-4">현재 조우한 적이 없습니다.</div>
+          </div>
+        </div>
+
+        <!-- 세션 요약 카드 -->
+        <div class="border-t border-woodBorder pt-3 mt-auto">
+          <h3 class="text-[11px] text-stone-400 font-bold mb-1">📌 지금까지의 요약 (토큰 절약용)</h3>
+          <p id="session-summary" class="text-[11px] text-stone-300 bg-woodLight p-2.5 rounded border border-woodBorder leading-relaxed">
+            모험이 이제 막 시작되었습니다.
+          </p>
+        </div>
+      </aside>
+
+      <!-- [열 2] 중앙: 서술 / 채팅 / 주사위 로그 -->
+      <section id="panel-log" class="flex lg:col-span-6 flex-col overflow-hidden min-h-0 bg-wood/40">
+        <!-- 현재 선택지 힌트 바 -->
+        <div id="choices-bar" class="hidden px-3 py-2 bg-amber-950/40 border-b border-gold/30 flex flex-wrap gap-1.5 items-center shrink-0">
+          <span class="text-[11px] text-gold font-bold mr-1">추천 선택지:</span>
+          <div id="choices-list" class="flex flex-wrap gap-1.5"></div>
+        </div>
+
+        <!-- 로그 스크롤 영역 -->
+        <div id="log-container" class="flex-1 overflow-y-auto p-3 sm:p-4 space-y-3"></div>
+
+        <!-- 하단 일반 채팅 입력 바 -->
+        <form onsubmit="handleChatSubmit(event)" class="p-3 bg-woodLight border-t border-woodBorder flex gap-2 shrink-0">
+          <input id="chat-input" type="text" placeholder="파티원에게 일반 채팅 보내기..."
+            class="flex-1 px-3 py-2 rounded bg-wood border border-woodBorder focus:border-gold focus:outline-none text-sm text-parchment" />
+          <button type="submit" class="btn-dark px-4 py-2 rounded text-sm font-bold">전송</button>
+        </form>
+      </section>
+
+      <!-- [열 3] 우측: 행동 선언, 주사위(d20), 방장 DM 제어 -->
+      <aside id="panel-action" class="hidden lg:flex lg:col-span-3 flex-col bg-wood/80 border-l border-woodBorder overflow-y-auto p-3 gap-4">
+
+        <!-- [행동 선언] 대기열 박스 -->
+        <div class="fantasy-panel rounded-lg p-3">
+          <h2 class="font-title text-sm text-gold mb-2">⚔️ 턴 행동 선언</h2>
+          <p class="text-[11px] text-stone-400 mb-2">
+            행동 선언은 모아서 방장이 <strong>'DM 턴 진행'</strong>을 누를 때 1회만 처리됩니다. (AI 호출 절약)
+          </p>
+          <textarea id="action-input" rows="2" placeholder="예: 횃불을 들고 낡은 제단 뒤의 균열을 조사한다."
+            class="w-full px-2.5 py-2 rounded bg-wood border border-woodBorder focus:border-gold focus:outline-none text-xs text-parchment resize-none"></textarea>
+          <button onclick="submitDeclaredAction()" class="btn-dark w-full mt-2 py-2 rounded text-xs font-bold border-gold/50 text-goldBright">
+            + 내 행동 선언 대기열에 추가
+          </button>
+
+          <!-- 현재 대기중인 행동 목록 -->
+          <div class="mt-3 pt-2 border-t border-woodBorder">
+            <div class="flex items-center justify-between text-[11px] text-stone-400 mb-1">
+              <span>대기 중인 행동 (<span id="pending-count">0</span>)</span>
+              <button id="btn-clear-pending" onclick="clearPendingActions()" class="hidden text-red-400 hover:underline">비우기</button>
+            </div>
+            <ul id="pending-list" class="space-y-1 text-[11px] max-h-28 overflow-y-auto">
+              <li class="text-stone-500 italic">아직 선언된 행동이 없습니다.</li>
+            </ul>
+          </div>
+        </div>
+
+        <!-- 공유 주사위(d20) 패널 -->
+        <div class="fantasy-panel rounded-lg p-3">
+          <h2 class="font-title text-sm text-gold mb-2">🎲 공유 주사위 (d20)</h2>
+          <div class="space-y-2 text-xs">
+            <input id="dice-reason" type="text" placeholder="판정 내용 (예: 함정 해제, 설득)"
+              class="w-full px-2.5 py-1.5 rounded bg-wood border border-woodBorder focus:border-gold focus:outline-none text-parchment" />
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label class="block text-[10px] text-stone-400 mb-0.5">보정치 (+/-)</label>
+                <input id="dice-mod" type="number" value="2" min="-10" max="20"
+                  class="w-full px-2 py-1.5 rounded bg-wood border border-woodBorder text-parchment text-center" />
+              </div>
+              <div>
+                <label class="block text-[10px] text-stone-400 mb-0.5">목표 DC</label>
+                <input id="dice-dc" type="number" value="12" min="1" max="35"
+                  class="w-full px-2 py-1.5 rounded bg-wood border border-woodBorder text-parchment text-center" />
+              </div>
+            </div>
+            <button onclick="rollSharedD20()" class="btn-gold w-full py-2 rounded text-xs flex items-center justify-center gap-1.5">
+              <span>🎲</span> d20 굴리기 (전체 공유)
+            </button>
+          </div>
+        </div>
+
+        <!-- 방장 전용 DM 제어 패널 -->
+        <div id="host-dm-panel" class="hidden fantasy-panel rounded-lg p-3 border-gold/60">
+          <div class="flex items-center justify-between mb-2">
+            <h2 class="font-title text-sm text-goldBright">👑 DM 턴 제어 (방장)</h2>
+            <button onclick="openSettingsModal()" class="text-[11px] text-stone-300 hover:text-gold underline">설정</button>
+          </div>
+          <p class="text-[11px] text-stone-300 mb-2">
+            현재 모드: <strong id="host-panel-mode-text" class="text-emerald-300">무료 랜덤 이벤트 DM</strong>
+          </p>
+          <button id="btn-run-dm" onclick="runDMTurn()" class="btn-gold w-full py-2.5 rounded-lg text-sm flex items-center justify-center gap-2">
+            <span>📜</span> DM 턴 진행
+          </button>
+          <div class="grid grid-cols-2 gap-1.5 mt-2">
+            <button onclick="toggleDMModeQuick('random')" class="btn-dark py-1.5 rounded text-[11px]">무료 랜덤 DM</button>
+            <button onclick="toggleDMModeQuick('gemini')" class="btn-dark py-1.5 rounded text-[11px]">Gemini AI DM</button>
+          </div>
+        </div>
+
+      </aside>
+    </div>
+  </div>
+
+  <!-- =========================================================
+       MODAL: 방장 전용 DM 설정 (Gemini API 키 & 모델 선택)
+       ========================================================= -->
+  <div id="settings-modal" class="hidden fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+    <div class="fantasy-panel rounded-xl max-w-md w-full p-6 animate-fade">
+      <div class="flex items-center justify-between mb-4 border-b border-woodBorder pb-3">
+        <h2 class="font-title text-lg text-goldBright">⚙️ 방장 DM 설정</h2>
+        <button onclick="closeSettingsModal()" class="text-stone-400 hover:text-white text-xl">&times;</button>
+      </div>
+
+      <div class="space-y-4 text-sm">
+        <div>
+          <label class="block text-xs text-stone-300 mb-1.5 font-bold">DM 운영 모드 선택</label>
+          <div class="grid grid-cols-2 gap-2">
+            <label class="flex items-center gap-2 p-2.5 rounded border border-woodBorder bg-wood cursor-pointer">
+              <input type="radio" name="dmMode" value="random" checked class="accent-amber-500" />
+              <span class="text-xs"><strong>무료 랜덤 DM</strong><br><span class="text-[10px] text-stone-400">API 키 불필요</span></span>
+            </label>
+            <label class="flex items-center gap-2 p-2.5 rounded border border-woodBorder bg-wood cursor-pointer">
+              <input type="radio" name="dmMode" value="gemini" class="accent-amber-500" />
+              <span class="text-xs"><strong>Gemini AI DM</strong><br><span class="text-[10px] text-stone-400">무료 API 키 사용</span></span>
+            </label>
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs text-stone-300 mb-1">Gemini API 키 (브라우저 sessionStorage 임시 보관)</label>
+          <input id="setting-api-key" type="password" placeholder="AIzaSy... (코드에 절대 저장되지 않음)"
+            class="w-full px-3 py-2 rounded bg-wood border border-woodBorder focus:border-gold focus:outline-none text-xs text-parchment" />
+          <p class="text-[10px] text-stone-400 mt-1">
+            * 방장(Host) 본인만 입력하며, 게스트에게는 절대 전송되지 않습니다.
+          </p>
+        </div>
+
+        <div>
+          <label class="block text-xs text-stone-300 mb-1">Gemini 모델 선택</label>
+          <select id="setting-model" class="w-full px-3 py-2 rounded bg-wood border border-woodBorder focus:border-gold text-xs text-parchment">
+            <option value="gemini-2.5-flash">gemini-2.5-flash (권장 / 빠름)</option>
+            <option value="gemini-2.0-flash">gemini-2.0-flash</option>
+            <option value="gemini-1.5-flash">gemini-1.5-flash</option>
+          </select>
+        </div>
+
+        <div class="flex justify-end gap-2 pt-2 border-t border-woodBorder">
+          <button onclick="closeSettingsModal()" class="btn-dark px-4 py-2 rounded text-xs">취소</button>
+          <button onclick="saveSettings()" class="btn-gold px-5 py-2 rounded text-xs">저장하기</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================
+       MODAL: 커스텀 입력 모달 (alert / prompt 대체)
+       ========================================================= -->
+  <div id="enemy-modal" class="hidden fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+    <div class="fantasy-panel rounded-xl max-w-xs w-full p-5">
+      <h3 class="font-title text-base text-red-400 mb-3">적 / 몬스터 추가</h3>
+      <div class="space-y-3 text-xs">
+        <input id="new-enemy-name" type="text" placeholder="이름 (예: 고블린 척후병)" class="w-full px-3 py-2 rounded bg-wood border border-woodBorder text-parchment" />
+        <input id="new-enemy-hp" type="number" value="20" min="1" placeholder="최대 HP" class="w-full px-3 py-2 rounded bg-wood border border-woodBorder text-parchment" />
+        <div class="flex justify-end gap-2">
+          <button onclick="document.getElementById('enemy-modal').classList.add('hidden')" class="btn-dark px-3 py-1.5 rounded">취소</button>
+          <button onclick="confirmAddEnemy()" class="btn-gold px-4 py-1.5 rounded">추가</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // [상수 & 내장 무료 랜덤 이벤트 DM 테이블 (No-API)]
+    // =========================================================================
+    const SAVE_KEY = 'dnd_party_save_v1';
+    const PEER_PREFIX = 'aethelgard-dnd-v1-'; // [SYNC_ADAPTER] PeerJS 방 ID 접두사
+    const MAX_CONTEXT_LOGS = 12; // Gemini 프롬프트에 전달할 최근 로그 개수
+
+    const CLASS_STATS = {
+      '전사': { hp: 40, mp: 10, items: ['강철 장검', '나무 방패', '치유 물약'] },
+      '마법사': { hp: 24, mp: 30, items: ['참나무 지팡이', '마력 물약', '고대 주문서'] },
+      '도적': { hp: 30, mp: 15, items: ['쌍단검', '자물쇠 따개', '연막탄'] },
+      '성직자': { hp: 34, mp: 24, items: ['성스러운 메이스', '기도서', '붕대'] },
+      '궁수': { hp: 32, mp: 16, items: ['장궁', '화살통(20발)', '사냥꾼 망토'] },
+      '음유시인': { hp: 28, mp: 22, items: ['류트', '레이피어', '여행자의 일지'] },
+    };
+
+    // 내장 무료 랜덤 이벤트 시나리오 테이블
+    const RANDOM_EVENTS = [
+      {
+        type: 'monster',
+        title: '고블린 매복조 출현!',
+        narration: '어두운 복도 천장에서 날카로운 웃음소리가 울려 퍼집니다. 녹슨 단검을 든 고블린들이 그림자 속에서 튀어나왔습니다!',
+        choices: ['검을 뽑아 선제공격한다', '엄폐물 뒤로 숨어 기습한다', '위협적인 외침으로 겁을 준다'],
+        enemy: { name: '고블린 약탈자', hp: 22, maxHp: 22 },
+        dc: 12,
+        rewardItem: '고블린의 동전 주머니'
+      },
+      {
+        type: 'trap',
+        title: '고대 압력 발판 함정',
+        narration: '바닥의 석판이 미세하게 내려앉으며 벽면에서 독침이 발사될 기미를 보입니다! 빠른 반응이 필요합니다.',
+        choices: ['몸을 굴려 회피한다 (DC 13)', '도구로 발판 틈을 고정한다 (DC 12)', '방패를 들어 막아낸다 (DC 11)'],
+        dc: 13,
+        damage: 7
+      },
+      {
+        type: 'treasure',
+        title: '이끼 낀 보물 상자',
+        narration: '무너진 기둥 아래에서 희미한 금빛이 새어 나오는 낡은 보물 상자를 발견했습니다. 잠금장치가 오래되어 보입니다.',
+        choices: ['조심스럽게 자물쇠를 딴다 (DC 12)', '힘껏 내리쳐 부순다 (DC 14)', '마법의 기운이 있는지 먼저 살핀다 (DC 11)'],
+        dc: 12,
+        rewardItem: '붉은 치유 물약'
+      },
+      {
+        type: 'merchant',
+        title: '떠돌이 상인 벨라',
+        narration: '등불을 매단 작은 손수레를 끈 상인 벨라가 미소 지으며 손을 흔듭니다. "이 깊은 던전에서 모험가를 만나다니 반갑군요!"',
+        choices: ['회복 물약을 거래해 달라고 한다', '던전 안쪽의 위험에 대해 묻는다', '감사 인사를 하고 지나친다'],
+        dc: 10,
+        healHp: 8,
+        healMp: 6
+      },
+      {
+        type: 'altar',
+        title: '별빛이 깃든 신비한 제단',
+        narration: '부서진 천장 틈으로 내려온 달빛이 하얀 대리석 제단을 비추고 있습니다. 따뜻한 마력이 주변에 감돕니다.',
+        choices: ['제단에 손을 얹고 기도한다 (DC 11)', '주변의 룬 문자를 해독한다 (DC 13)', '마나를 주입해 본다 (DC 12)'],
+        dc: 11,
+        healHp: 6,
+        healMp: 10,
+        rewardItem: '별빛의 부적'
+      },
+      {
+        type: 'boss',
+        title: '망각의 해골 기사',
+        narration: '거대한 철문이 삐걱거리며 열리고, 푸른 안광을 빛내는 해골 기사가 무거운 대검을 끌며 걸어 나옵니다.',
+        choices: ['파티와 협력해 측면을 노린다', '성스러운 힘이나 불로 공격한다', '약점을 찾기 위해 관찰한다'],
+        enemy: { name: '해골 기사', hp: 38, maxHp: 38 },
+        dc: 14,
+        rewardItem: '고대 기사의 인장'
+      }
+    ];
+
+    // =========================================================================
+    // [애플리케이션 상태 (Host가 Single Source of Truth)]
+    // =========================================================================
+    let peer = null;
+    let hostConn = null;          // 게스트 -> 호스트 연결
+    let clientConns = new Map();  // 호스트 -> 게스트들 연결 (peerId -> DataConnection)
+
+    let myId = null;
+    let isHost = false;
+    let roomCode = '';
+    let dmMode = 'random'; // 'random' | 'gemini'
+    let currentMobileTab = 'log';
+
+    // 동기화되는 핵심 게임 상태 스냅샷
+    let gameState = {
+      roomCode: '',
+      turn: 1,
+      summary: '모험이 이제 막 시작되었습니다. 어두운 던전 입구에 도착했습니다.',
+      players: {},       // { [peerId]: { id, name, race, cls, hp, maxHp, mp, maxMp, inventory:[], online:true } }
+      enemies: [],       // [{ id, name, hp, maxHp }]
+      logs: [],          // [{ id, type: 'dm'|'chat'|'action'|'dice'|'system', sender, text, ts, meta }]
+      pendingActions: [],// [{ id, playerId, playerName, text }]
+      choices: ['던전 안으로 조심스럽게 발을 들인다', '주변을 횃불로 밝혀 조사한다', '입구에서 경계를 서며 대기한다'],
+      lastDiceResult: null
+    };
+
+    // =========================================================================
+    // [초기화: URL 해시/쿼리 방 코드 파싱 & 저장된 세션 확인]
+    // =========================================================================
+    window.addEventListener('DOMContentLoaded', () => {
+      // 1. 초대 링크에서 방 코드 추출 (?room=ABCD12 또는 #/room/ABCD12)
+      const params = new URLSearchParams(location.search);
+      let codeFromUrl = params.get('room');
+      if (!codeFromUrl && location.hash) {
+        const match = location.hash.match(/#\/room\/([A-Za-z0-9]{4,8})/);
+        if (match) codeFromUrl = match[1];
+      }
+      if (codeFromUrl) {
+        document.getElementById('join-code').value = codeFromUrl.toUpperCase();
+        document.getElementById('auto-join-hint').classList.remove('hidden');
+      }
+
+      // 2. sessionStorage에서 임시 API 키 복원 (호스트용)
+      const savedKey = sessionStorage.getItem('dnd_gemini_api_key');
+      if (savedKey) document.getElementById('setting-api-key').value = savedKey;
+      const savedModel = sessionStorage.getItem('dnd_gemini_model');
+      if (savedModel) document.getElementById('setting-model').value = savedModel;
+
+      // 3. localStorage 저장 세션 확인
+      checkSavedSession();
+    });
+
+    function checkSavedSession() {
+      try {
+        const raw = localStorage.getItem(SAVE_KEY);
+        if (!raw) return;
+        const parsed = JSON.parse(raw);
+        if (parsed && parsed.roomCode && parsed.logs) {
+          document.getElementById('resume-banner').classList.remove('hidden');
+          document.getElementById('resume-info').textContent =
+            `방 코드: ${parsed.roomCode} · ${parsed.turn || 1}턴 · 로그 ${parsed.logs.length}개 · 파티원 ${Object.keys(parsed.players || {}).length}명`;
+        }
+      } catch (e) {
+        console.warn('저장된 세션 확인 실패:', e);
+      }
+    }
+
+    function clearSavedSession() {
+      localStorage.removeItem(SAVE_KEY);
+      document.getElementById('resume-banner').classList.add('hidden');
+      showToast('저장된 세션을 삭제했습니다.', 'info');
+    }
+
+    function saveSessionToLocal() {
+      if (!isHost) return;
+      try {
+        localStorage.setItem(SAVE_KEY, JSON.stringify(gameState));
+      } catch (e) {
+        console.warn('localStorage 저장 실패:', e);
+      }
+    }
+
+    // =========================================================================
+    // [유틸리티]
+    // =========================================================================
+    function generateRoomCode() {
+      const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+      let code = '';
+      for (let i = 0; i < 6; i++) code += chars[Math.floor(Math.random() * chars.length)];
+      return code;
+    }
+
+    function getMyCharacterDraft() {
+      const name = (document.getElementById('char-name').value || '').trim() || '무명 모험가';
+      const race = document.getElementById('char-race').value;
+      const cls = document.getElementById('char-class').value;
+      const base = CLASS_STATS[cls] || { hp: 30, mp: 15, items: ['모험가 단검'] };
+      return {
+        name, race, cls,
+        hp: base.hp, maxHp: base.hp,
+        mp: base.mp, maxMp: base.mp,
+        inventory: [...base.items],
+        online: true
+      };
+    }
+
+    function showToast(msg, type = 'info', actionBtn = null) {
+      const container = document.getElementById('toast-container');
+      const colors = {
+        info: 'bg-stone-900 border-gold text-parchment',
+        success: 'bg-emerald-950 border-emerald-500 text-emerald-100',
+        error: 'bg-red-950 border-red-500 text-red-100',
+        warn: 'bg-amber-950 border-amber-500 text-amber-100'
+      };
+      const el = document.createElement('div');
+      el.className = `pointer-events-auto p-3 rounded-lg border shadow-xl text-xs flex flex-col gap-2 animate-fade ${colors[type] || colors.info}`;
+      el.innerHTML = `<div class="leading-relaxed">${escapeHtml(msg)}</div>`;
+      if (actionBtn) {
+        const btn = document.createElement('button');
+        btn.className = 'self-start px-2.5 py-1 rounded bg-gold text-wood font-bold text-[11px] hover:brightness-110';
+        btn.textContent = actionBtn.label;
+        btn.onclick = () => { actionBtn.onClick(); el.remove(); };
+        el.appendChild(btn);
+      }
+      container.appendChild(el);
+      setTimeout(() => { if (el.parentNode) el.remove(); }, actionBtn ? 9000 : 4000);
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function copyInviteLink() {
+      const url = `${location.origin}${location.pathname}?room=${roomCode}#/room/${roomCode}`;
+      navigator.clipboard.writeText(url).then(() => {
+        showToast(`초대 링크가 복사되었습니다! (코드: ${roomCode})`, 'success');
+      }).catch(() => {
+        showToast(`방 코드: ${roomCode} (주소창 링크를 공유하세요)`, 'info');
+      });
+    }
+
+    // =========================================================================
+    // [방 만들기 / 이어하기 / 합류 (PeerJS WebRTC)]
+    // =========================================================================
+    function createRoom(existingState = null) {
+      const draft = getMyCharacterDraft();
+      isHost = true;
+      roomCode = existingState?.roomCode || generateRoomCode();
+
+      const btn = document.getElementById('btn-create-room');
+      btn.disabled = true;
+      btn.textContent = '방 생성 중...';
+
+      // [SYNC_ADAPTER] PeerJS 호스트 초기화
+      peer = new Peer(PEER_PREFIX + roomCode, { debug: 1 });
+
+      peer.on('open', (id) => {
+        myId = id;
+        history.replaceState(null, '', `?room=${roomCode}#/room/${roomCode}`);
+
+        if (existingState) {
+          gameState = existingState;
+          gameState.roomCode = roomCode;
+          // 호스트 본인 온라인 표시
+          if (!gameState.players[myId]) {
+            gameState.players[myId] = { id: myId, ...draft };
+          } else {
+            gameState.players[myId].online = true;
+          }
+          addLog('system', '시스템', `이전 세션(방 코드: ${roomCode}, ${gameState.turn}턴)을 이어서 시작합니다.`);
+        } else {
+          gameState = {
+            roomCode,
+            turn: 1,
+            summary: '파티가 어두운 고대 던전 입구에 집결했습니다.',
+            players: { [myId]: { id: myId, ...draft } },
+            enemies: [],
+            logs: [],
+            pendingActions: [],
+            choices: ['던전 안으로 조심스럽게 발을 들인다', '주변을 횃불로 밝혀 조사한다', '입구에서 경계를 서며 대기한다'],
+            lastDiceResult: null
+          };
+          addLog('dm', '던전 마스터',
+            `찬 바람이 부는 밤, <strong>${escapeHtml(draft.name)}</strong>(${draft.race} ${draft.cls})이(가) 이끼 낀 석조 아치 아래 섰습니다. 어둠 속에서 미지의 모험이 기다립니다. 행동을 선언하거나 주사위를 굴려 모험을 시작하세요!`
+          );
+        }
+
+        enterGameView();
+        saveSessionToLocal();
+        showToast(`방이 생성되었습니다! 코드: ${roomCode}`, 'success');
+      });
+
+      peer.on('connection', (conn) => {
+        setupHostConnectionListener(conn);
+      });
+
+      peer.on('error', (err) => {
+        console.error('PeerJS Host Error:', err);
+        btn.disabled = false;
+        btn.textContent = '✨ 방 만들기 (새로 시작)';
+        showToast(`연결 오류: ${err.type}. 잠시 후 다시 시도하세요.`, 'error');
+      });
+    }
+
+    function resumeSavedSession() {
+      try {
+        const raw = localStorage.getItem(SAVE_KEY);
+        if (!raw) return;
+        const parsed = JSON.parse(raw);
+        createRoom(parsed);
+      } catch (e) {
+        showToast('저장된 세션을 불러오는 데 실패했습니다.', 'error');
+      }
+    }
+
+    function joinRoom() {
+      const code = (document.getElementById('join-code').value || '').trim().toUpperCase();
+      if (code.length < 4) {
+        showToast('올바른 초대 코드를 입력해 주세요.', 'warn');
+        return;
+      }
+      const draft = getMyCharacterDraft();
+      isHost = false;
+      roomCode = code;
+
+      const btn = document.getElementById('btn-join-room');
+      btn.disabled = true;
+      btn.textContent = '연결 중...';
+
+      // [SYNC_ADAPTER] PeerJS 게스트 초기화
+      peer = new Peer(undefined, { debug: 1 });
+
+      peer.on('open', (id) => {
+        myId = id;
+        hostConn = peer.connect(PEER_PREFIX + roomCode, { reliable: true });
+
+        hostConn.on('open', () => {
+          history.replaceState(null, '', `?room=${roomCode}#/room/${roomCode}`);
+          hostConn.send({
+            type: 'JOIN',
+            player: { id: myId, ...draft }
+          });
+          enterGameView();
+          showToast(`방(${roomCode})에 합류했습니다!`, 'success');
+        });
+
+        hostConn.on('data', (data) => {
+          if (data.type === 'STATE_SYNC') {
+            gameState = data.state;
+            if (data.dmMode) dmMode = data.dmMode;
+            renderAll();
+          }
+        });
+
+        hostConn.on('close', () => {
+          document.getElementById('host-lost-banner').classList.remove('hidden');
+          showToast('방장과의 연결이 끊어졌습니다.', 'error');
+        });
+
+        hostConn.on('error', (err) => {
+          console.error('Guest connection error:', err);
+          showToast('방장과 통신 중 오류가 발생했습니다.', 'error');
+        });
+      });
+
+      peer.on('error', (err) => {
+        console.error('PeerJS Guest Error:', err);
+        btn.disabled = false;
+        btn.textContent = '입장';
+        showToast(`방(${code})을 찾을 수 없거나 연결에 실패했습니다. (${err.type})`, 'error');
+      });
+    }
+
+    function setupHostConnectionListener(conn) {
+      conn.on('open', () => {
+        clientConns.set(conn.peer, conn);
+      });
+
+      conn.on('data', (msg) => {
+        if (!isHost) return;
+        switch (msg.type) {
+          case 'JOIN':
+            if (gameState.players[msg.player.id]) {
+              // 재접속 시 기존 HP/인벤토리 보존 + 온라인 복구
+              gameState.players[msg.player.id].online = true;
+              addLog('system', '시스템', `🔄 ${msg.player.name} 님이 재접속했습니다.`);
+            } else {
+              gameState.players[msg.player.id] = { ...msg.player, online: true };
+              addLog('system', '시스템', `⚔️ ${msg.player.name}(${msg.player.race} ${msg.player.cls}) 님이 파티에 합류했습니다!`);
+            }
+            broadcastState();
+            break;
+
+          case 'CHAT':
+            addLog('chat', msg.sender, escapeHtml(msg.text));
+            broadcastState();
+            break;
+
+          case 'ACTION':
+            gameState.pendingActions.push({
+              id: Date.now() + Math.random(),
+              playerId: msg.playerId,
+              playerName: msg.playerName,
+              text: msg.text
+            });
+            addLog('action', msg.playerName, escapeHtml(msg.text));
+            broadcastState();
+            break;
+
+          case 'DICE':
+            gameState.lastDiceResult = msg.result;
+            addLog('dice', msg.result.playerName, '', msg.result);
+            broadcastState();
+            break;
+        }
+      });
+
+      conn.on('close', () => {
+        clientConns.delete(conn.peer);
+        if (gameState.players[conn.peer]) {
+          gameState.players[conn.peer].online = false;
+          addLog('system', '시스템', `🔌 ${gameState.players[conn.peer].name} 님의 연결이 잠시 끊어졌습니다.`);
+          broadcastState();
+        }
+      });
+    }
+
+    function broadcastState() {
+      renderAll();
+      if (!isHost) return;
+      saveSessionToLocal();
+      const payload = { type: 'STATE_SYNC', state: gameState, dmMode };
+      clientConns.forEach((conn) => {
+        if (conn.open) conn.send(payload);
+      });
+    }
+
+    function enterGameView() {
+      document.getElementById('lobby-view').classList.add('hidden');
+      document.getElementById('game-view').classList.remove('hidden');
+      document.getElementById('header-room-code').textContent = roomCode;
+
+      const roleBadge = document.getElementById('role-badge');
+      if (isHost) {
+        roleBadge.textContent = 'HOST (방장)';
+        roleBadge.className = 'text-[10px] px-2 py-0.5 rounded font-bold uppercase bg-gold text-wood';
+        document.getElementById('host-dm-panel').classList.remove('hidden');
+        document.getElementById('btn-open-settings').classList.remove('hidden');
+        document.getElementById('btn-add-enemy').classList.remove('hidden');
+        document.getElementById('btn-clear-pending').classList.remove('hidden');
+      } else {
+        roleBadge.textContent = 'GUEST';
+      }
+      renderAll();
+    }
+
+    // =========================================================================
+    // [UI 렌더링]
+    // =========================================================================
+    function renderAll() {
+      renderDMModeBadge();
+      renderParty();
+      renderEnemies();
+      renderChoices();
+      renderPendingActions();
+      renderLogs();
+      document.getElementById('session-summary').textContent = gameState.summary || '진행 중인 모험 요약이 없습니다.';
+    }
+
+    function renderDMModeBadge() {
+      const pill = document.getElementById('dm-mode-pill');
+      const panelText = document.getElementById('host-panel-mode-text');
+      if (dmMode === 'gemini') {
+        pill.textContent = '✨ Gemini AI DM';
+        pill.className = 'text-[11px] px-2.5 py-1 rounded-full bg-indigo-950 border border-indigo-400 text-indigo-200 font-medium';
+        if (panelText) { panelText.textContent = 'Gemini AI 자동 DM'; panelText.className = 'text-indigo-300'; }
+      } else {
+        pill.textContent = '🎲 무료 랜덤 DM';
+        pill.className = 'text-[11px] px-2.5 py-1 rounded-full bg-emerald-950 border border-emerald-600 text-emerald-200 font-medium';
+        if (panelText) { panelText.textContent = '무료 랜덤 이벤트 DM'; panelText.className = 'text-emerald-300'; }
+      }
+    }
+
+    function renderParty() {
+      const list = document.getElementById('party-list');
+      const players = Object.values(gameState.players);
+      document.getElementById('party-count').textContent = players.length;
+
+      list.innerHTML = players.map(p => {
+        const hpPct = Math.max(0, Math.min(100, Math.round((p.hp / p.maxHp) * 100)));
+        const mpPct = Math.max(0, Math.min(100, Math.round((p.mp / p.maxMp) * 100)));
+        const itemsHtml = (p.inventory || []).map(it =>
+          `<span class="px-1.5 py-0.5 rounded bg-wood text-[10px] text-amber-200 border border-woodBorder">${escapeHtml(it)}</span>`
+        ).join('');
+        return `
+          <div class="bg-woodLight border ${p.id === myId ? 'border-gold/70' : 'border-woodBorder'} rounded-lg p-2.5 text-xs">
+            <div class="flex items-center justify-between mb-1">
+              <div class="font-bold text-parchment flex items-center gap-1.5">
+                <span class="w-2 h-2 rounded-full ${p.online !== false ? 'bg-emerald-400' : 'bg-stone-500'}"></span>
+                ${escapeHtml(p.name)}
+                ${p.id === myId ? '<span class="text-[9px] text-gold">(나)</span>' : ''}
+              </div>
+              <span class="text-[10px] text-stone-400">${escapeHtml(p.race)} · ${escapeHtml(p.cls)}</span>
+            </div>
+            <!-- HP 바 -->
+            <div class="mb-1">
+              <div class="flex justify-between text-[10px] mb-0.5">
+                <span class="text-red-300">HP</span><span>${p.hp} / ${p.maxHp}</span>
+              </div>
+              <div class="h-2 bg-wood rounded overflow-hidden">
+                <div class="h-full bg-crimson transition-all" style="width:${hpPct}%"></div>
+              </div>
+            </div>
+            <!-- MP 바 -->
+            <div class="mb-2">
+              <div class="flex justify-between text-[10px] mb-0.5">
+                <span class="text-sky-300">MP</span><span>${p.mp} / ${p.maxMp}</span>
+              </div>
+              <div class="h-2 bg-wood rounded overflow-hidden">
+                <div class="h-full bg-sapphire transition-all" style="width:${mpPct}%"></div>
+              </div>
+            </div>
+            <!-- 인벤토리 -->
+            <div class="flex flex-wrap gap-1">${itemsHtml || '<span class="text-[10px] text-stone-500">소지품 없음</span>'}</div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderEnemies() {
+      const list = document.getElementById('enemy-list');
+      const enemies = gameState.enemies || [];
+      document.getElementById('enemy-count').textContent = enemies.length;
+
+      if (enemies.length === 0) {
+        list.innerHTML = `<div class="text-xs text-stone-500 text-center py-3">현재 조우한 적이 없습니다.</div>`;
+        return;
+      }
+
+      list.innerHTML = enemies.map(e => {
+        const pct = Math.max(0, Math.min(100, Math.round((e.hp / e.maxHp) * 100)));
+        const controls = isHost ? `
+          <div class="flex gap-1 mt-1.5">
+            <button onclick="adjustEnemyHP('${e.id}', -5)" class="px-1.5 py-0.5 rounded bg-red-950 border border-red-700 text-[10px]">-5</button>
+            <button onclick="adjustEnemyHP('${e.id}', -1)" class="px-1.5 py-0.5 rounded bg-red-950 border border-red-700 text-[10px]">-1</button>
+            <button onclick="adjustEnemyHP('${e.id}', 5)" class="px-1.5 py-0.5 rounded bg-emerald-950 border border-emerald-700 text-[10px]">+5</button>
+            <button onclick="removeEnemy('${e.id}')" class="ml-auto px-1.5 py-0.5 rounded bg-stone-800 border border-stone-600 text-[10px]">제거</button>
+          </div>
+        ` : '';
+        return `
+          <div class="bg-red-950/25 border border-red-900/60 rounded-lg p-2.5 text-xs">
+            <div class="flex justify-between font-bold text-red-200 mb-1">
+              <span>${escapeHtml(e.name)}</span>
+              <span>${e.hp} / ${e.maxHp}</span>
+            </div>
+            <div class="h-2 bg-wood rounded overflow-hidden">
+              <div class="h-full bg-red-600 transition-all" style="width:${pct}%"></div>
+            </div>
+            ${controls}
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderChoices() {
+      const bar = document.getElementById('choices-bar');
+      const list = document.getElementById('choices-list');
+      const choices = gameState.choices || [];
+      if (choices.length === 0) {
+        bar.classList.add('hidden');
+        return;
+      }
+      bar.classList.remove('hidden');
+      list.innerHTML = choices.map(c =>
+        `<button onclick="useChoice('${escapeHtml(c).replace(/'/g, "\\'")}')" class="text-[11px] px-2 py-0.5 rounded bg-woodLight hover:bg-gold hover:text-wood border border-gold/40 text-amber-200 transition">
+          ${escapeHtml(c)}
+        </button>`
+      ).join('');
+    }
+
+    function renderPendingActions() {
+      const list = document.getElementById('pending-list');
+      const actions = gameState.pendingActions || [];
+      document.getElementById('pending-count').textContent = actions.length;
+      if (actions.length === 0) {
+        list.innerHTML = `<li class="text-stone-500 italic">아직 선언된 행동이 없습니다.</li>`;
+        return;
+      }
+      list.innerHTML = actions.map(a =>
+        `<li class="bg-wood p-1.5 rounded border border-woodBorder text-amber-100">
+          <strong class="text-gold">${escapeHtml(a.playerName)}:</strong> ${escapeHtml(a.text)}
+        </li>`
+      ).join('');
+    }
+
+    function renderLogs() {
+      const container = document.getElementById('log-container');
+      const wasAtBottom = container.scrollHeight - container.scrollTop - container.clientHeight < 120;
+
+      container.innerHTML = (gameState.logs || []).map(entry => {
+        if (entry.type === 'dm') {
+          return `
+            <article class="parchment-card rounded-lg p-3.5 text-sm leading-relaxed animate-fade">
+              <div class="flex items-center justify-between text-[11px] font-bold text-amber-900 mb-1 border-b border-amber-800/20 pb-1">
+                <span>📜 ${escapeHtml(entry.sender)}</span>
+                <span class="opacity-70">${entry.ts || ''}</span>
+              </div>
+              <div class="font-serif whitespace-pre-line">${entry.text}</div>
+            </article>
+          `;
+        }
+        if (entry.type === 'dice' && entry.meta) {
+          const d = entry.meta;
+          const badge = d.isCrit ? 'bg-amber-500 text-wood'
+            : d.isFumble ? 'bg-red-700 text-white'
+            : d.success ? 'bg-emerald-700 text-white' : 'bg-stone-700 text-stone-200';
+          const label = d.isCrit ? '대성공! (NAT 20)'
+            : d.isFumble ? '대실패! (NAT 1)'
+            : d.success ? '성공' : '실패';
+          return `
+            <div class="bg-woodLight border border-gold/60 rounded-lg p-3 text-xs animate-dice flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div class="text-goldBright font-bold">🎲 ${escapeHtml(d.playerName)} — ${escapeHtml(d.reason)}</div>
+                <div class="text-stone-300 mt-0.5">
+                  d20(<strong>${d.roll}</strong>) ${d.mod >= 0 ? '+' : ''}${d.mod} = <strong class="text-parchment text-sm">${d.total}</strong>
+                  <span class="text-stone-400">vs 목표 DC ${d.dc}</span>
+                </div>
+              </div>
+              <span class="px-2.5 py-1 rounded font-bold text-xs ${badge}">${label}</span>
+            </div>
+          `;
+        }
+        if (entry.type === 'action') {
+          return `
+            <div class="bg-amber-950/35 border-l-4 border-gold rounded-r px-3 py-2 text-xs">
+              <span class="font-bold text-gold">[행동 선언] ${escapeHtml(entry.sender)}:</span>
+              <span class="text-parchment ml-1">${entry.text}</span>
+            </div>
+          `;
+        }
+        if (entry.type === 'system') {
+          return `<div class="text-center text-[11px] text-stone-400 py-0.5">${entry.text}</div>`;
+        }
+        return `
+          <div class="bg-woodLight/80 border border-woodBorder rounded-lg px-3 py-2 text-xs">
+            <span class="font-bold text-amber-200">${escapeHtml(entry.sender)}:</span>
+            <span class="text-stone-200 ml-1">${entry.text}</span>
+          </div>
+        `;
+      }).join('');
+
+      if (wasAtBottom) container.scrollTop = container.scrollHeight;
+    }
+
+    // =========================================================================
+    // [사용자 액션: 채팅, 행동 선언, 선택지, 주사위(d20)]
+    // =========================================================================
+    function addLog(type, sender, text, meta = null) {
+      const ts = new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' });
+      gameState.logs.push({ id: Date.now() + Math.random(), type, sender, text, ts, meta });
+    }
+
+    function handleChatSubmit(e) {
+      e.preventDefault();
+      const input = document.getElementById('chat-input');
+      const text = input.value.trim();
+      if (!text) return;
+      input.value = '';
+      const myName = gameState.players[myId]?.name || '모험가';
+
+      if (isHost) {
+        addLog('chat', myName, escapeHtml(text));
+        broadcastState();
+      } else if (hostConn?.open) {
+        hostConn.send({ type: 'CHAT', sender: myName, text });
+      }
+    }
+
+    function useChoice(choiceText) {
+      document.getElementById('action-input').value = choiceText;
+      if (window.innerWidth < 1024) switchMobileTab('action');
+      showToast('행동 선언 칸에 입력되었습니다. 추가 버튼을 눌러 확정하세요.', 'info');
+    }
+
+    function submitDeclaredAction() {
+      const input = document.getElementById('action-input');
+      const text = input.value.trim();
+      if (!text) {
+        showToast('선언할 행동을 입력해 주세요.', 'warn');
+        return;
+      }
+      input.value = '';
+      const myName = gameState.players[myId]?.name || '모험가';
+
+      if (isHost) {
+        gameState.pendingActions.push({ id: Date.now(), playerId: myId, playerName: myName, text });
+        addLog('action', myName, escapeHtml(text));
+        broadcastState();
+      } else if (hostConn?.open) {
+        hostConn.send({ type: 'ACTION', playerId: myId, playerName: myName, text });
+      }
+    }
+
+    function clearPendingActions() {
+      if (!isHost) return;
+      gameState.pendingActions = [];
+      broadcastState();
+    }
+
+    function rollSharedD20() {
+      const reason = (document.getElementById('dice-reason').value || '').trim() || '자유 판정';
+      const mod = parseInt(document.getElementById('dice-mod').value || '0', 10);
+      const dc = parseInt(document.getElementById('dice-dc').value || '12', 10);
+      const roll = Math.floor(Math.random() * 20) + 1;
+      const total = roll + mod;
+      const isCrit = roll === 20;
+      const isFumble = roll === 1;
+      const success = isCrit || (!isFumble && total >= dc);
+      const playerName = gameState.players[myId]?.name || '모험가';
+
+      const result = { playerName, reason, roll, mod, total, dc, isCrit, isFumble, success };
+
+      if (isHost) {
+        gameState.lastDiceResult = result;
+        addLog('dice', playerName, '', result);
+        broadcastState();
+      } else if (hostConn?.open) {
+        hostConn.send({ type: 'DICE', result });
+      }
+      if (window.innerWidth < 1024) switchMobileTab('log');
+    }
+
+    // =========================================================================
+    // [방장 전용: 적 HP 보정 및 추가/제거]
+    // =========================================================================
+    function promptAddEnemy() {
+      if (!isHost) return;
+      document.getElementById('enemy-modal').classList.remove('hidden');
+    }
+    function confirmAddEnemy() {
+      if (!isHost) return;
+      const name = (document.getElementById('new-enemy-name').value || '').trim() || '알 수 없는 괴물';
+      const hp = Math.max(1, parseInt(document.getElementById('new-enemy-hp').value || '20', 10));
+      gameState.enemies.push({ id: 'e_' + Date.now(), name, hp, maxHp: hp });
+      document.getElementById('enemy-modal').classList.add('hidden');
+      document.getElementById('new-enemy-name').value = '';
+      broadcastState();
+    }
+    function adjustEnemyHP(id, delta) {
+      if (!isHost) return;
+      const target = gameState.enemies.find(e => e.id === id);
+      if (!target) return;
+      target.hp = Math.max(0, Math.min(target.maxHp, target.hp + delta));
+      if (target.hp === 0) {
+        addLog('system', '전투', `💀 <strong>${escapeHtml(target.name)}</strong>을(를) 쓰러뜨렸습니다!`);
+        gameState.enemies = gameState.enemies.filter(e => e.id !== id);
+      }
+      broadcastState();
+    }
+    function removeEnemy(id) {
+      if (!isHost) return;
+      gameState.enemies = gameState.enemies.filter(e => e.id !== id);
+      broadcastState();
+    }
+
+    // =========================================================================
+    // [방장 전용: 설정 모달 & 듀얼 DM 엔진 (Gemini / 무료 랜덤)]
+    // =========================================================================
+    function openSettingsModal() {
+      if (!isHost) return;
+      document.querySelectorAll('input[name="dmMode"]').forEach(r => r.checked = (r.value === dmMode));
+      document.getElementById('settings-modal').classList.remove('hidden');
+    }
+    function closeSettingsModal() {
+      document.getElementById('settings-modal').classList.add('hidden');
+    }
+    function saveSettings() {
+      if (!isHost) return;
+      const selected = document.querySelector('input[name="dmMode"]:checked')?.value || 'random';
+      const key = document.getElementById('setting-api-key').value.trim();
+      const model = document.getElementById('setting-model').value;
+      dmMode = selected;
+      if (key) sessionStorage.setItem('dnd_gemini_api_key', key);
+      sessionStorage.setItem('dnd_gemini_model', model);
+      closeSettingsModal();
+      broadcastState();
+      showToast(`DM 모드가 '${dmMode === 'gemini' ? 'Gemini AI DM' : '무료 랜덤 이벤트 DM'}'(으)로 설정되었습니다.`, 'success');
+    }
+    function toggleDMModeQuick(mode) {
+      if (!isHost) return;
+      if (mode === 'gemini' && !sessionStorage.getItem('dnd_gemini_api_key')) {
+        openSettingsModal();
+        showToast('Gemini AI DM을 사용하려면 API 키를 입력해 주세요.', 'warn');
+        return;
+      }
+      dmMode = mode;
+      broadcastState();
+    }
+
+    async function runDMTurn() {
+      if (!isHost) return;
+      const btn = document.getElementById('btn-run-dm');
+      btn.disabled = true;
+      btn.innerHTML = '<span>⏳</span> 던전 마스터가 운명을 엮는 중...';
+
+      try {
+        if (dmMode === 'gemini') {
+          await runGeminiDMTurn();
+        } else {
+          runRandomEventDMTurn();
+        }
+        gameState.turn += 1;
+        gameState.pendingActions = [];
+        broadcastState();
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = '<span>📜</span> DM 턴 진행';
+      }
+    }
+
+    // --- 모드 B: 무과금 랜덤 이벤트 DM (No-API) ---
+    function runRandomEventDMTurn() {
+      const actions = gameState.pendingActions;
+      const dice = gameState.lastDiceResult;
+      const ev = RANDOM_EVENTS[Math.floor(Math.random() * RANDOM_EVENTS.length)];
+      const partyArr = Object.values(gameState.players);
+
+      let text = '';
+      if (actions.length > 0) {
+        const joined = actions.map(a => `<strong>${escapeHtml(a.playerName)}</strong>: "${escapeHtml(a.text)}"`).join(' / ');
+        text += `파티의 행동(${joined})이 이어지는 가운데...\n\n`;
+      }
+
+      text += `<strong>[${ev.title}]</strong>\n${ev.narration}`;
+
+      // 최근 주사위 결과 반영
+      if (dice) {
+        text += dice.success
+          ? `\n\n직전 ${escapeHtml(dice.playerName)}의 판정(${dice.total} vs DC ${dice.dc})이 성공하여 유리한 흐름을 가져옵니다!`
+          : `\n\n직전 ${escapeHtml(dice.playerName)}의 판정(${dice.total} vs DC ${dice.dc})이 빗나가며 긴장감이 고조됩니다.`;
+      }
+
+      // 이벤트 효과 적용
+      if (ev.enemy && gameState.enemies.length < 3) {
+        gameState.enemies.push({ id: 'e_' + Date.now(), ...ev.enemy });
+      }
+      if (ev.damage && (!dice || !dice.success)) {
+        partyArr.forEach(p => { p.hp = Math.max(1, p.hp - ev.damage); });
+        text += `\n\n⚠️ 함정의 여파로 파티원 모두가 HP -${ev.damage} 피해를 입었습니다.`;
+      }
+      if (ev.healHp || ev.healMp) {
+        partyArr.forEach(p => {
+          p.hp = Math.min(p.maxHp, p.hp + (ev.healHp || 0));
+          p.mp = Math.min(p.maxMp, p.mp + (ev.healMp || 0));
+        });
+        text += `\n\n✨ 파티원의 기력이 회복되었습니다. (HP +${ev.healHp || 0}, MP +${ev.healMp || 0})`;
+      }
+      if (ev.rewardItem && partyArr.length > 0) {
+        const lucky = partyArr[Math.floor(Math.random() * partyArr.length)];
+        lucky.inventory.push(ev.rewardItem);
+        text += `\n\n🎁 ${escapeHtml(lucky.name)}이(가) <strong>${ev.rewardItem}</strong>을(를) 획득했습니다!`;
+      }
+
+      gameState.choices = ev.choices || [];
+      gameState.summary = `[${gameState.turn}턴] ${ev.title} 발생. 현재 적 ${gameState.enemies.length}명.`;
+      addLog('dm', '무료 랜덤 DM', text);
+    }
+
+    // --- 모드 A: Gemini 무료 API 자동 DM ---
+    async function runGeminiDMTurn() {
+      const apiKey = sessionStorage.getItem('dnd_gemini_api_key');
+      const model = sessionStorage.getItem('dnd_gemini_model') || 'gemini-2.5-flash';
+
+      if (!apiKey) {
+        showToast('Gemini API 키가 없습니다. 무료 랜덤 DM으로 전환할 수 있습니다.', 'warn', {
+          label: '무료 랜덤 DM으로 전환',
+          onClick: () => { dmMode = 'random'; broadcastState(); }
+        });
+        return;
+      }
+
+      // 최근 12턴 로그만 압축 전달
+      const recentLogs = gameState.logs.slice(-MAX_CONTEXT_LOGS).map(l =>
+        l.type === 'dice' && l.meta
+          ? `[주사위] ${l.meta.playerName}: ${l.meta.reason} (${l.meta.total} vs DC ${l.meta.dc} = ${l.meta.success ? '성공' : '실패'})`
+          : `[${l.type}] ${l.sender}: ${l.text}`
+      ).join('\n');
+
+      const pendingText = gameState.pendingActions.length > 0
+        ? gameState.pendingActions.map(a => `- ${a.playerName}: ${a.text}`).join('\n')
+        : '(명시적 행동 선언 없음 - 상황을 자연스럽게 한 단계 진행해 주세요.)';
+
+      const prompt = `당신은 숙련된 다크 판타지 TRPG(D&D) 던전 마스터입니다. 한국어로 몰입감 있게 서술하세요.
+반드시 아래 JSON 형식으로만 응답하세요(마크다운 백틱 없이 순수 JSON 권장):
+{
+  "narration": "이번 턴 서술(3~5문장)",
+  "choices": ["선택지1", "선택지2", "선택지3"],
+  "rollRequest": "판정이 필요하면 예: '함정 해제 DC 13', 없으면 null",
+  "playerUpdates": [{ "name": "캐릭터명", "hpDelta": 0, "mpDelta": 0, "addItem": null }],
+  "enemyUpdates": [{ "name": "적 이름", "hp": 20, "maxHp": 20, "remove": false }],
+  "summary": "지금까지의 사건 한두 문장 압축 요약"
+}
+
+[이전 요약]: ${gameState.summary}
+[현재 파티 상태]: ${JSON.stringify(Object.values(gameState.players).map(p => ({ name: p.name, cls: p.cls, hp: p.hp, maxHp: p.maxHp, mp: p.mp, maxMp: p.maxMp })))}
+[현재 적 상태]: ${JSON.stringify(gameState.enemies)}
+[최근 로그]:
+${recentLogs}
+
+[이번 턴 파티원 행동 선언]:
+${pendingText}`;
+
+      try {
+        const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+        const res = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: prompt }] }],
+            generationConfig: { responseMimeType: 'application/json', temperature: 0.85 }
+          })
+        });
+
+        if (!res.ok) {
+          const reasonMap = {
+            403: 'API 키가 유효하지 않거나 권한이 없습니다 (403).',
+            404: `선택한 모델(${model})을 찾을 수 없습니다 (404).`,
+            429: '무료 API 호출 한도를 초과했습니다 (429).'
+          };
+          showToast(reasonMap[res.status] || `Gemini API 오류 (HTTP ${res.status})`, 'error', {
+            label: '무료 랜덤 DM으로 전환',
+            onClick: () => { dmMode = 'random'; broadcastState(); }
+          });
+          return;
+        }
+
+        const data = await res.json();
+        const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+
+        // JSON 파싱 실패 방어 (try/catch)
+        try {
+          const cleaned = rawText.replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
+          const parsed = JSON.parse(cleaned);
+
+          let narration = escapeHtml(parsed.narration || rawText);
+          if (parsed.rollRequest) {
+            narration += `\n\n<strong class="text-amber-900">🎲 판정 요청: ${escapeHtml(parsed.rollRequest)}</strong>`;
+          }
+          addLog('dm', 'Gemini AI DM', narration);
+
+          if (Array.isArray(parsed.choices)) gameState.choices = parsed.choices.slice(0, 4);
+          if (parsed.summary) gameState.summary = parsed.summary;
+
+          // 파티원 HP/MP/인벤토리 갱신
+          if (Array.isArray(parsed.playerUpdates)) {
+            parsed.playerUpdates.forEach(u => {
+              const p = Object.values(gameState.players).find(x => x.name === u.name);
+              if (!p) return;
+              if (typeof u.hpDelta === 'number') p.hp = Math.max(0, Math.min(p.maxHp, p.hp + u.hpDelta));
+              if (typeof u.mpDelta === 'number') p.mp = Math.max(0, Math.min(p.maxMp, p.mp + u.mpDelta));
+              if (u.addItem) p.inventory.push(u.addItem);
+            });
+          }
+
+          // 적 상태 갱신
+          if (Array.isArray(parsed.enemyUpdates)) {
+            parsed.enemyUpdates.forEach(eu => {
+              if (!eu.name) return;
+              const idx = gameState.enemies.findIndex(e => e.name === eu.name);
+              if (eu.remove || (typeof eu.hp === 'number' && eu.hp <= 0)) {
+                if (idx >= 0) gameState.enemies.splice(idx, 1);
+              } else if (idx >= 0) {
+                if (typeof eu.hp === 'number') gameState.enemies[idx].hp = Math.max(0, eu.hp);
+                if (typeof eu.maxHp === 'number') gameState.enemies[idx].maxHp = Math.max(1, eu.maxHp);
+              } else {
+                gameState.enemies.push({ id: 'e_' + Date.now() + Math.random(), name: eu.name, hp: eu.hp || 20, maxHp: eu.maxHp || eu.hp || 20 });
+              }
+            });
+          }
+        } catch (parseErr) {
+          console.warn('AI JSON 파싱 실패, 원문만 출력:', parseErr);
+          addLog('dm', 'Gemini AI DM (원문)', escapeHtml(rawText || '응답을 해석하지 못했습니다.'));
+          showToast('AI 응답 형식이 올바르지 않아 서술만 출력하고 기존 상태는 유지했습니다.', 'warn');
+        }
+      } catch (netErr) {
+        console.error('Gemini Fetch Error:', netErr);
+        showToast('네트워크 또는 CORS 오류로 Gemini 호출에 실패했습니다.', 'error', {
+          label: '무료 랜덤 DM으로 전환',
+          onClick: () => { dmMode = 'random'; broadcastState(); }
+        });
+      }
+    }
+
+    // =========================================================================
+    // [로그 내보내기 (JSON / TXT) & 모바일 탭 전환]
+    // =========================================================================
+    function exportSessionLog(format = 'json') {
+      const content = format === 'json'
+        ? JSON.stringify(gameState, null, 2)
+        : gameState.logs.map(l => `[${l.ts || ''}] [${l.type.toUpperCase()}] ${l.sender}: ${l.meta ? JSON.stringify(l.meta) : l.text.replace(/<[^>]+>/g, '')}`).join('\n');
+      const blob = new Blob([content], { type: format === 'json' ? 'application/json' : 'text/plain;charset=utf-8' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `dnd_log_${roomCode || 'session'}.${format}`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+    }
+
+    function switchMobileTab(tab) {
+      currentMobileTab = tab;
+      ['party', 'log', 'action'].forEach(t => {
+        const panel = document.getElementById(`panel-${t}`);
+        const btn = document.getElementById(`tab-${t}`);
+        if (t === tab) {
+          panel.classList.remove('hidden');
+          panel.classList.add('flex');
+          btn.className = 'flex-1 py-2.5 text-goldBright border-b-2 border-gold';
+        } else {
+          panel.classList.add('hidden');
+          panel.classList.remove('flex');
+          btn.className = 'flex-1 py-2.5 text-stone-400 border-b-2 border-transparent';
+        }
+      });
+    }
+  </script>
+</body>
+</html>
