@@ -4,11 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Chronicles of Aethelgard - 서버리스 멀티플레이어 D&amp;D</title>
-  <!-- Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com"></script>
-  <!-- PeerJS (WebRTC P2P Serverless Multiplayer) -->
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-  <!-- Google Fonts -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=Noto+Sans+KR:wght@400;500;700&family=Noto+Serif+KR:wght@500;700&display=swap" rel="stylesheet">
@@ -340,7 +337,7 @@
             <span class="text-[10px] px-1.5 py-0.5 rounded bg-emerald-950 border border-emerald-600 text-emerald-200">자동 판정 ON</span>
           </div>
           <p class="text-[11px] text-stone-400 mb-2">
-            행동을 추가하고 <strong>DM 턴 진행</strong>을 누르면, 내 직업 스탯으로 <strong>d20을 자동 굴림</strong>해 서술까지 한 번에 진행합니다.
+            행동을 추가하고 <strong>DM 턴 진행</strong>을 누르면, 직업 스탯(STR/DEX/INT)으로 <strong>d20을 자동 굴림</strong>해 서술까지 한 번에 진행합니다.
           </p>
           <textarea id="action-input" rows="2" placeholder="예: 적의 공격을 피하고 반격한다."
             class="w-full px-2.5 py-2 rounded bg-wood border border-woodBorder focus:border-gold focus:outline-none text-xs text-parchment resize-none"></textarea>
@@ -359,7 +356,7 @@
           </div>
         </div>
 
-        <!-- 방장 DM 제어 패널 (위쪽으로 올려 자주 누르기 편하게 배치) -->
+        <!-- 방장 DM 제어 패널 -->
         <div id="host-dm-panel" class="hidden fantasy-panel rounded-lg p-3 border-gold/60">
           <div class="flex items-center justify-between mb-2">
             <h2 class="font-title text-sm text-goldBright">👑 DM 턴 제어 (방장)</h2>
@@ -381,7 +378,7 @@
           </div>
         </div>
 
-        <!-- 수동 공유 주사위(d20) 패널 (원할 때 직접 사용) -->
+        <!-- 수동 공유 주사위(d20) 패널 -->
         <div class="fantasy-panel rounded-lg p-3">
           <h2 class="font-title text-sm text-gold mb-1">🎲 수동 주사위 (선택)</h2>
           <p class="text-[10px] text-stone-400 mb-2">직접 굴리고 싶을 때만 사용하세요. 수동 굴림 결과가 있으면 자동 굴림 대신 이 값을 씁니다.</p>
@@ -481,7 +478,6 @@
     const MAX_CONTEXT_LOGS = 12;
     const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
 
-    // 직업별 기본 HP/MP + 자동 판정용 스탯(STR/DEX/INT)
     const CLASS_STATS = {
       '전사':     { hp: 40, mp: 10, str: 3, dex: 1, int: 0, items: ['강철 장검', '나무 방패', '치유 물약'] },
       '마법사':   { hp: 24, mp: 30, str: 0, dex: 1, int: 3, items: ['참나무 지팡이', '마력 물약', '고대 주문서'] },
@@ -582,9 +578,6 @@
       }
     ];
 
-    // =========================================================================
-    // [애플리케이션 상태]
-    // =========================================================================
     let peer = null;
     let hostConn = null;
     let clientConns = new Map();
@@ -594,7 +587,7 @@
     let dmMode = 'random';
     let autoRollEnabled = true;
     let isUserScrolledUp = false;
-    let lastManualDiceTurn = -1; // 이번 턴에 수동으로 굴렸는지 확인
+    let lastManualDiceTurn = -1;
 
     let gameState = {
       roomCode: '',
@@ -610,9 +603,6 @@
       lastDiceResult: null
     };
 
-    // =========================================================================
-    // [초기화 & 스크롤 이벤트]
-    // =========================================================================
     window.addEventListener('DOMContentLoaded', () => {
       const params = new URLSearchParams(location.search);
       let codeFromUrl = params.get('room');
@@ -630,6 +620,7 @@
       const savedModel = sessionStorage.getItem('dnd_gemini_model') || DEFAULT_GEMINI_MODEL;
       document.getElementById('setting-model').value = savedModel;
 
+      // 중앙 로그 컨테이너 전용 독립 스크롤 리스너
       const logEl = document.getElementById('log-container');
       logEl.addEventListener('scroll', () => {
         const distanceFromBottom = logEl.scrollHeight - logEl.scrollTop - logEl.clientHeight;
@@ -726,9 +717,6 @@
       try { localStorage.setItem(SAVE_KEY, JSON.stringify(gameState)); } catch (e) {}
     }
 
-    // =========================================================================
-    // [유틸리티 & 스탯 기반 자동 보정치 계산]
-    // =========================================================================
     function generateRoomCode() {
       const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
       let code = '';
@@ -764,7 +752,6 @@
       if (/조사|살피|해독|마법|주문|기도|설득|협상|대화|묻|관찰|분석|지식|추리|찾/.test(text)) {
         return { label: '지능/감각(INT)', mod: stats.int ?? 1 };
       }
-      // 키워드가 없으면 가장 높은 주 스탯 사용
       const entries = [
         { label: '근력(STR)', mod: stats.str ?? 1 },
         { label: '민첩(DEX)', mod: stats.dex ?? 1 },
@@ -817,9 +804,6 @@
       });
     }
 
-    // =========================================================================
-    // [PeerJS 방 만들기 / 이어하기 / 합류]
-    // =========================================================================
     function createRoom(existingState = null) {
       const draft = getMyCharacterDraft();
       const story = getSelectedStoryConfig(draft);
@@ -999,9 +983,6 @@
       scrollLogToBottom(true);
     }
 
-    // =========================================================================
-    // [렌더링]
-    // =========================================================================
     function renderAll() {
       renderDMModeBadge();
       renderParty();
@@ -1173,9 +1154,6 @@
       }
     }
 
-    // =========================================================================
-    // [액션: 채팅, 행동 선언, 수동 주사위]
-    // =========================================================================
     function addLog(type, sender, text, meta = null) {
       const ts = new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' });
       gameState.logs.push({ id: Date.now() + Math.random(), type, sender, text, ts, meta });
@@ -1242,9 +1220,6 @@
       if (window.innerWidth < 1024) switchMobileTab('log');
     }
 
-    // =========================================================================
-    // [적 HP 관리]
-    // =========================================================================
     function promptAddEnemy() { if (isHost) document.getElementById('enemy-modal').classList.remove('hidden'); }
     function confirmAddEnemy() {
       if (!isHost) return;
@@ -1272,9 +1247,6 @@
       broadcastState();
     }
 
-    // =========================================================================
-    // [설정 & 듀얼 DM (자동 주사위 통합)]
-    // =========================================================================
     function openSettingsModal() {
       if (!isHost) return;
       document.querySelectorAll('input[name="dmMode"]').forEach(r => r.checked = (r.value === dmMode));
@@ -1305,15 +1277,13 @@
 
     function performAutoRollsIfNeeded() {
       if (!autoRollEnabled) return;
-      // 이번 턴에 이미 수동으로 주사위를 굴렸으면 수동 결과 유지
       if (lastManualDiceTurn === gameState.turn) return;
       if (gameState.pendingActions.length === 0) return;
 
       gameState.pendingActions.forEach(action => {
         const player = gameState.players[action.playerId] || Object.values(gameState.players)[0];
         const { label, mod } = detectStatFromAction(action.text, player);
-        const dc = 12; // 기본 자동 판정 난이도 (적 있으면 약간 상승)
-        const adjustedDc = gameState.enemies.length > 0 ? 13 : dc;
+        const adjustedDc = gameState.enemies.length > 0 ? 13 : 12;
         const roll = Math.floor(Math.random() * 20) + 1;
         const total = roll + mod;
         const isCrit = roll === 20;
@@ -1337,10 +1307,7 @@
       btn.innerHTML = '<span>⏳</span> 판정 및 서술 생성 중...';
 
       try {
-        // 1) 수동 주사위가 없으면 직업 스탯 기반으로 자동 d20 굴림
         performAutoRollsIfNeeded();
-
-        // 2) 선택된 DM 모드 실행
         if (dmMode === 'gemini') {
           await runGeminiDMTurn();
         } else {
