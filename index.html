@@ -121,7 +121,6 @@
         <p class="text-sm text-stone-300 mt-2">자동 주사위 판정 + 듀얼 AI 던전 마스터로 가볍게 즐기는 웹 D&amp;D</p>
       </div>
 
-      <!-- 이전 세션 이어하기 -->
       <div id="resume-banner" class="hidden mb-6 p-4 rounded-lg bg-amber-950/50 border border-gold/50 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
         <div>
           <div class="font-bold text-goldBright text-sm">💾 저장된 이전 모험 세션이 있습니다!</div>
@@ -134,7 +133,6 @@
       </div>
 
       <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-        <!-- 좌측: 캐릭터 + 스토리 -->
         <section class="bg-wood/70 border border-woodBorder rounded-lg p-5 space-y-4">
           <div>
             <h2 class="font-title text-lg text-gold mb-3 flex items-center gap-2">
@@ -194,14 +192,13 @@
           </div>
         </section>
 
-        <!-- 우측: 방 만들기 / 참가 -->
         <section class="bg-wood/70 border border-woodBorder rounded-lg p-5 flex flex-col justify-between gap-5">
           <div>
             <h2 class="font-title text-lg text-gold mb-3 flex items-center gap-2">
               <span>👑</span> 새 모험 시작 (방장)
             </h2>
             <p class="text-xs text-stone-300 mb-3 leading-relaxed">
-              행동을 선언하고 <strong>DM 턴 진행</strong>만 누르면, 직업 스탯(STR/DEX/INT)에 맞춰 주사위가 자동으로 굴러갑니다. 직접 굴리는 수동 주사위도 언제든 쓸 수 있습니다.
+              메인 화면은 고정되고 <strong>가운데 서술 창만 독립 스크롤</strong>됩니다. 서술을 읽은 뒤 아래 입력바에서 바로 다음 행동을 선언하고 턴을 넘길 수 있습니다.
             </p>
             <button id="btn-create-room" onclick="createRoom()" class="btn-gold w-full py-2.5 rounded-lg text-sm">
               ✨ 방 만들기 (새로 시작)
@@ -229,10 +226,10 @@
   </main>
 
   <!-- =========================================================
-       VIEW 2: 메인 게임룸
+       VIEW 2: 고정 메인 게임룸 (가운데 서술 창만 독립 스크롤)
   ========================================================= -->
-  <div id="game-view" class="hidden flex-1 flex flex-col h-screen overflow-hidden">
-    <!-- 상단 헤더 -->
+  <div id="game-view" class="hidden flex-col h-screen overflow-hidden select-none sm:select-auto">
+    <!-- 상단 고정 헤더 -->
     <header class="bg-woodLight border-b border-woodBorder px-3 sm:px-5 py-2.5 flex items-center justify-between gap-2 shrink-0">
       <div class="flex items-center gap-2.5 min-w-0">
         <span class="font-title text-goldBright font-bold text-base sm:text-lg truncate">Aethelgard</span>
@@ -260,14 +257,14 @@
     <!-- 모바일 탭 -->
     <nav class="lg:hidden flex border-b border-woodBorder bg-wood shrink-0 text-xs font-bold">
       <button onclick="switchMobileTab('party')" id="tab-party" class="flex-1 py-2.5 text-stone-400 border-b-2 border-transparent">🛡️ 파티/적</button>
-      <button onclick="switchMobileTab('log')" id="tab-log" class="flex-1 py-2.5 text-goldBright border-b-2 border-gold">📜 서술/채팅</button>
-      <button onclick="switchMobileTab('action')" id="tab-action" class="flex-1 py-2.5 text-stone-400 border-b-2 border-transparent">⚔️ 행동/주사위</button>
+      <button onclick="switchMobileTab('log')" id="tab-log" class="flex-1 py-2.5 text-goldBright border-b-2 border-gold">📜 서술/행동</button>
+      <button onclick="switchMobileTab('action')" id="tab-action" class="flex-1 py-2.5 text-stone-400 border-b-2 border-transparent">🎲 주사위/DM</button>
     </nav>
 
-    <!-- 메인 3열 그리드 -->
+    <!-- 메인 3열 고정 프레임 -->
     <div class="flex-1 grid grid-cols-1 lg:grid-cols-12 overflow-hidden min-h-0">
 
-      <!-- [열 1] 파티원 & 적 상태 -->
+      <!-- [열 1] 좌측 고정: 파티원 & 적 상태 -->
       <aside id="panel-party" class="hidden lg:flex lg:col-span-3 flex-col bg-wood/80 border-r border-woodBorder overflow-y-auto p-3 gap-4 min-h-0">
         <div>
           <div class="flex items-center justify-between mb-2">
@@ -297,9 +294,9 @@
         </div>
       </aside>
 
-      <!-- [열 2] 중앙: 독립 스크롤 서술 / 채팅 로그 -->
+      <!-- [열 2] 중앙: 선택지 고정 + 독립 스크롤 로그 창 + 하단 바로 행동 입력 바 -->
       <section id="panel-log" class="relative flex lg:col-span-6 flex-col overflow-hidden min-h-0 bg-wood/40">
-        <!-- 상단 추천 선택지 & 스크롤 이동 바 -->
+        <!-- 상단 추천 선택지 & 스크롤 점프 바 -->
         <div class="px-3 py-2 bg-amber-950/40 border-b border-gold/30 flex items-center justify-between gap-2 shrink-0">
           <div id="choices-bar" class="flex flex-wrap gap-1.5 items-center min-w-0">
             <span class="text-[11px] text-gold font-bold mr-0.5">선택지:</span>
@@ -311,58 +308,51 @@
           </div>
         </div>
 
-        <!-- 독립 스크롤 로그 영역 -->
-        <div id="log-container" class="flex-1 overflow-y-auto p-3 sm:p-4 space-y-3 min-h-0"></div>
-
-        <!-- 새 로그 알림 / 맨 아래로 점프 버튼 -->
-        <button id="btn-scroll-bottom" onclick="scrollLogToBottom(true)"
-          class="hidden absolute bottom-16 right-4 z-20 px-3 py-1.5 rounded-full bg-gold text-wood font-bold text-xs shadow-lg border border-amber-200 hover:brightness-110 transition">
-          ▼ 최신 로그로 이동
-        </button>
-
-        <!-- 하단 일반 채팅 입력 -->
-        <form onsubmit="handleChatSubmit(event)" class="p-3 bg-woodLight border-t border-woodBorder flex gap-2 shrink-0">
-          <input id="chat-input" type="text" placeholder="파티원에게 일반 채팅 보내기..."
-            class="flex-1 px-3 py-2 rounded bg-wood border border-woodBorder focus:border-gold focus:outline-none text-sm text-parchment" />
-          <button type="submit" class="btn-dark px-4 py-2 rounded text-sm font-bold">전송</button>
-        </form>
-      </section>
-
-      <!-- [열 3] 우측: 행동 선언, 자동/수동 주사위, 방장 DM 제어 -->
-      <aside id="panel-action" class="hidden lg:flex lg:col-span-3 flex-col bg-wood/80 border-l border-woodBorder overflow-y-auto p-3 gap-4 min-h-0">
-        <!-- 행동 선언 -->
-        <div class="fantasy-panel rounded-lg p-3">
-          <div class="flex items-center justify-between mb-1.5">
-            <h2 class="font-title text-sm text-gold">⚔️ 턴 행동 선언</h2>
-            <span class="text-[10px] px-1.5 py-0.5 rounded bg-emerald-950 border border-emerald-600 text-emerald-200">자동 판정 ON</span>
-          </div>
-          <p class="text-[11px] text-stone-400 mb-2">
-            행동을 추가하고 <strong>DM 턴 진행</strong>을 누르면, 직업 스탯(STR/DEX/INT)으로 <strong>d20을 자동 굴림</strong>해 서술까지 한 번에 진행합니다.
-          </p>
-          <textarea id="action-input" rows="2" placeholder="예: 적의 공격을 피하고 반격한다."
-            class="w-full px-2.5 py-2 rounded bg-wood border border-woodBorder focus:border-gold focus:outline-none text-xs text-parchment resize-none"></textarea>
-          <button onclick="submitDeclaredAction()" class="btn-dark w-full mt-2 py-2 rounded text-xs font-bold border-gold/50 text-goldBright">
-            + 내 행동 선언 대기열에 추가
-          </button>
-
-          <div class="mt-3 pt-2 border-t border-woodBorder">
-            <div class="flex items-center justify-between text-[11px] text-stone-400 mb-1">
-              <span>대기 중인 행동 (<span id="pending-count">0</span>)</span>
-              <button id="btn-clear-pending" onclick="clearPendingActions()" class="hidden text-red-400 hover:underline">비우기</button>
-            </div>
-            <ul id="pending-list" class="space-y-1 text-[11px] max-h-28 overflow-y-auto">
-              <li class="text-stone-500 italic">아직 선언된 행동이 없습니다.</li>
-            </ul>
-          </div>
+        <!-- 독립 스크롤 서술/결과 창 (초기 상태에서도 스크롤 영역 확보) -->
+        <div id="log-container"
+          class="flex-1 overflow-y-scroll p-3 sm:p-4 space-y-3 min-h-[260px] bg-wood/30">
         </div>
 
+        <!-- 스크롤을 올렸을 때만 뜨는 새 로그 버튼 -->
+        <button id="btn-scroll-bottom" onclick="scrollLogToBottom(true)"
+          class="hidden absolute bottom-32 right-4 z-20 px-3 py-1.5 rounded-full bg-gold text-wood font-bold text-xs shadow-lg border border-amber-200 hover:brightness-110 transition">
+          ▼ 새 로그 도착 (맨 아래로)
+        </button>
+
+        <!-- [핵심 UX] 마지막 서술을 읽자마자 스크롤 없이 바로 다음 행동을 입력하는 영역 -->
+        <div class="p-2.5 bg-woodLight/95 border-t border-gold/40 space-y-2 shrink-0">
+          <form onsubmit="handleQuickActionSubmit(event)" class="flex flex-col sm:flex-row gap-2">
+            <input id="quick-action-input" type="text" placeholder="다음 행동 선언 입력 (예: 문을 발로 차고 진입한다)..."
+              class="flex-1 px-3 py-2 rounded bg-wood border border-woodBorder focus:border-gold focus:outline-none text-xs sm:text-sm text-parchment" />
+            <div class="flex gap-1.5 shrink-0">
+              <button type="submit" class="btn-dark px-3 py-2 rounded text-xs font-bold border-gold/50 text-goldBright whitespace-nowrap">
+                + 행동 추가
+              </button>
+              <button id="btn-quick-run-dm" type="button" onclick="submitAndRunDMTurn()"
+                class="hidden btn-gold px-3 py-2 rounded text-xs whitespace-nowrap">
+                ⚡ 추가 후 턴 진행
+              </button>
+            </div>
+          </form>
+
+          <!-- 일반 채팅 입력 바 -->
+          <form onsubmit="handleChatSubmit(event)" class="flex gap-2">
+            <input id="chat-input" type="text" placeholder="파티원에게 일반 채팅 보내기..."
+              class="flex-1 px-3 py-1.5 rounded bg-wood/80 border border-woodBorder/80 focus:border-gold focus:outline-none text-xs text-parchment" />
+            <button type="submit" class="btn-dark px-3 py-1.5 rounded text-xs font-bold">채팅 전송</button>
+          </form>
+        </div>
+      </section>
+
+      <!-- [열 3] 우측 고정: 방장 DM 제어, 대기 행동, 자동/수동 주사위 -->
+      <aside id="panel-action" class="hidden lg:flex lg:col-span-3 flex-col bg-wood/80 border-l border-woodBorder overflow-y-auto p-3 gap-3.5 min-h-0">
         <!-- 방장 DM 제어 패널 -->
         <div id="host-dm-panel" class="hidden fantasy-panel rounded-lg p-3 border-gold/60">
-          <div class="flex items-center justify-between mb-2">
+          <div class="flex items-center justify-between mb-1.5">
             <h2 class="font-title text-sm text-goldBright">👑 DM 턴 제어 (방장)</h2>
             <button onclick="openSettingsModal()" class="text-[11px] text-stone-300 hover:text-gold underline">설정</button>
           </div>
-          <label class="flex items-center gap-2 text-[11px] text-stone-200 mb-2 cursor-pointer">
+          <label class="flex items-center gap-2 text-[11px] text-stone-200 mb-1.5 cursor-pointer">
             <input id="chk-auto-roll" type="checkbox" checked onchange="toggleAutoRoll(this.checked)" class="accent-amber-500" />
             <span>턴 진행 시 주사위 자동 굴림 (스탯 반영)</span>
           </label>
@@ -376,6 +366,17 @@
             <button onclick="toggleDMModeQuick('random')" class="btn-dark py-1.5 rounded text-[11px]">무료 랜덤 DM</button>
             <button onclick="toggleDMModeQuick('gemini')" class="btn-dark py-1.5 rounded text-[11px]">Gemini AI DM</button>
           </div>
+        </div>
+
+        <!-- 대기 중인 행동 목록 -->
+        <div class="fantasy-panel rounded-lg p-3">
+          <div class="flex items-center justify-between text-xs text-gold font-bold mb-1.5">
+            <span>⚔️ 대기 중인 행동 (<span id="pending-count">0</span>)</span>
+            <button id="btn-clear-pending" onclick="clearPendingActions()" class="hidden text-[11px] text-red-400 hover:underline font-normal">비우기</button>
+          </div>
+          <ul id="pending-list" class="space-y-1 text-[11px] max-h-28 overflow-y-auto">
+            <li class="text-stone-500 italic">아직 선언된 행동이 없습니다.</li>
+          </ul>
         </div>
 
         <!-- 수동 공유 주사위(d20) 패널 -->
@@ -517,7 +518,7 @@
         preview: '정해진 줄거리 없이 고대 던전 입구에서 바로 시작하는 자유 입문형 스토리입니다.',
         summary: '파티가 어두운 고대 던전 입구의 이끼 낀 석조 아치 앞에 집결했습니다.',
         intro: (charText) =>
-          `찬 바람이 부는 밤, <strong>${charText}</strong>이(가) 이끼 낀 석조 아치 아래 섰습니다. 어둠 속에서 미지의 모험이 기다립니다. 행동을 선언하고 DM 턴 진행을 눌러 모험을 시작하세요!`,
+          `찬 바람이 부는 밤, <strong>${charText}</strong>이(가) 이끼 낀 석조 아치 아래 섰습니다. 어둠 속에서 미지의 모험이 기다립니다. 아래 입력창에 행동을 적고 바로 턴을 진행해 보세요!`,
         choices: ['던전 안으로 조심스럽게 발을 들인다', '주변을 횃불로 밝혀 조사한다', '입구에서 경계를 서며 대기한다']
       }
     };
@@ -620,15 +621,14 @@
       const savedModel = sessionStorage.getItem('dnd_gemini_model') || DEFAULT_GEMINI_MODEL;
       document.getElementById('setting-model').value = savedModel;
 
-      // 중앙 로그 컨테이너 전용 독립 스크롤 리스너
       const logEl = document.getElementById('log-container');
       logEl.addEventListener('scroll', () => {
         const distanceFromBottom = logEl.scrollHeight - logEl.scrollTop - logEl.clientHeight;
-        isUserScrolledUp = distanceFromBottom > 120;
+        isUserScrolledUp = distanceFromBottom > 100;
         const btn = document.getElementById('btn-scroll-bottom');
         if (!isUserScrolledUp) {
           btn.classList.add('hidden');
-          btn.textContent = '▼ 최신 로그로 이동';
+          btn.textContent = '▼ 새 로그 도착 (맨 아래로)';
         }
       });
 
@@ -649,7 +649,7 @@
       if (force) {
         const btn = document.getElementById('btn-scroll-bottom');
         btn.classList.add('hidden');
-        btn.textContent = '▼ 최신 로그로 이동';
+        btn.textContent = '▼ 새 로그 도착 (맨 아래로)';
       }
     }
 
@@ -962,6 +962,7 @@
     function enterGameView() {
       document.getElementById('lobby-view').classList.add('hidden');
       document.getElementById('game-view').classList.remove('hidden');
+      document.getElementById('game-view').classList.add('flex');
       document.getElementById('header-room-code').textContent = roomCode;
 
       const storyBadge = document.getElementById('header-story-badge');
@@ -975,6 +976,7 @@
         roleBadge.textContent = 'HOST (방장)';
         roleBadge.className = 'text-[10px] px-2 py-0.5 rounded font-bold uppercase bg-gold text-wood';
         document.getElementById('host-dm-panel').classList.remove('hidden');
+        document.getElementById('btn-quick-run-dm').classList.remove('hidden');
         document.getElementById('btn-open-settings').classList.remove('hidden');
         document.getElementById('btn-add-enemy').classList.remove('hidden');
         document.getElementById('btn-clear-pending').classList.remove('hidden');
@@ -1120,7 +1122,9 @@
             : d.success ? 'bg-emerald-700 text-white'
             : 'bg-stone-700 text-stone-200';
           const label = d.isCrit ? '대성공! (NAT 20)' : d.isFumble ? '대실패! (NAT 1)' : d.success ? '성공' : '실패';
-          const modeTag = d.auto ? '<span class="ml-1.5 text-[10px] px-1.5 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-700">자동</span>' : '<span class="ml-1.5 text-[10px] px-1.5 py-0.5 rounded bg-stone-800 text-stone-300 border border-stone-600">수동</span>';
+          const modeTag = d.auto
+            ? '<span class="ml-1.5 text-[10px] px-1.5 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-700">자동</span>'
+            : '<span class="ml-1.5 text-[10px] px-1.5 py-0.5 rounded bg-stone-800 text-stone-300 border border-stone-600">수동</span>';
           return `
             <div class="bg-woodLight border border-gold/60 rounded-lg p-3 text-xs animate-dice flex flex-wrap items-center justify-between gap-2">
               <div>
@@ -1171,24 +1175,46 @@
     }
 
     function useChoice(choiceText) {
-      document.getElementById('action-input').value = choiceText;
-      if (window.innerWidth < 1024) switchMobileTab('action');
-      showToast('행동 선언 칸에 입력되었습니다. 추가 후 DM 턴 진행을 눌러보세요.', 'info');
+      const input = document.getElementById('quick-action-input');
+      input.value = choiceText;
+      input.focus();
+      showToast('선택지가 하단 행동 입력창에 들어갔습니다. 바로 추가하거나 턴을 진행하세요.', 'info');
     }
 
-    function submitDeclaredAction() {
-      const input = document.getElementById('action-input');
-      const text = input.value.trim();
-      if (!text) { showToast('선언할 행동을 입력해 주세요.', 'warn'); return; }
-      input.value = '';
+    function addActionText(text) {
+      const trimmed = (text || '').trim();
+      if (!trimmed) return false;
       const myName = gameState.players[myId]?.name || '모험가';
       if (isHost) {
-        gameState.pendingActions.push({ id: Date.now(), playerId: myId, playerName: myName, text });
-        addLog('action', myName, escapeHtml(text));
+        gameState.pendingActions.push({ id: Date.now() + Math.random(), playerId: myId, playerName: myName, text: trimmed });
+        addLog('action', myName, escapeHtml(trimmed));
         broadcastState();
       } else if (hostConn?.open) {
-        hostConn.send({ type: 'ACTION', playerId: myId, playerName: myName, text });
+        hostConn.send({ type: 'ACTION', playerId: myId, playerName: myName, text: trimmed });
       }
+      return true;
+    }
+
+    function handleQuickActionSubmit(e) {
+      e.preventDefault();
+      const input = document.getElementById('quick-action-input');
+      if (!input.value.trim()) {
+        showToast('선언할 행동을 입력해 주세요.', 'warn');
+        return;
+      }
+      addActionText(input.value);
+      input.value = '';
+      scrollLogToBottom(true);
+    }
+
+    async function submitAndRunDMTurn() {
+      if (!isHost) return;
+      const input = document.getElementById('quick-action-input');
+      if (input.value.trim()) {
+        addActionText(input.value);
+        input.value = '';
+      }
+      await runDMTurn();
     }
 
     function clearPendingActions() {
@@ -1303,7 +1329,9 @@
     async function runDMTurn() {
       if (!isHost) return;
       const btn = document.getElementById('btn-run-dm');
+      const quickBtn = document.getElementById('btn-quick-run-dm');
       btn.disabled = true;
+      quickBtn.disabled = true;
       btn.innerHTML = '<span>⏳</span> 판정 및 서술 생성 중...';
 
       try {
@@ -1318,6 +1346,7 @@
         broadcastState();
       } finally {
         btn.disabled = false;
+        quickBtn.disabled = false;
         btn.innerHTML = '<span>📜</span> DM 턴 진행 (자동 판정)';
       }
     }
